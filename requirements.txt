@@ -6,3 +6,4 @@ tabulate
 sqlalchemy
 pytest
 scikit-learn
+groq
