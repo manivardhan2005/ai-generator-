@@ -1,7 +1,7 @@
 import json
 import google.generativeai as genai
 from groq import Groq
-from models import DataDictionary
+from core.validators import DataDictionary
 
 def generate_metadata(provider: str, api_key: str, column_names: list, sample_data: str, profiling_stats: dict, deterministic_pii: dict) -> dict:
     """

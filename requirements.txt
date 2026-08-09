@@ -3,3 +3,6 @@ pandas
 google-generativeai
 pydantic
 tabulate
+sqlalchemy
+pytest
+scikit-learn

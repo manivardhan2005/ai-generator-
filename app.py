@@ -1,115 +1,148 @@
 import streamlit as st
 import pandas as pd
 import json
-from ai_generator import generate_metadata
-from data_profiler import profile_data
-from pii_detector import detect_pii_rules
+from database.database import SessionLocal, engine, Base
+from database.repository import get_all_datasets, get_runs_for_dataset, get_metadata_for_run
+from services.metadata_service import process_dataset
+from services.version_service import compute_metadata_diff
+from search.search_engine import semantic_search
 
-st.set_page_config(page_title="AI Data Dictionary v2", layout="wide")
+# Initialize DB tables
+Base.metadata.create_all(bind=engine)
 
-st.title("AI Data Governance & Dictionary Generator")
-st.markdown("An AI-powered data governance tool that profiles datasets, detects sensitive info, and validates structured AI metadata.")
+st.set_page_config(page_title="Active Metadata Platform", layout="wide")
+st.title("AI Data Governance & Active Metadata")
+
+@st.cache_resource
+def get_db():
+    return SessionLocal()
+
+db = get_db()
 
 with st.sidebar:
     st.header("Configuration")
     provider = st.radio("AI Provider", ["Groq", "Gemini"])
     api_key = st.text_input(f"Enter {provider} API Key:", type="password")
-    if provider == "Groq":
-        st.markdown("[Get a Groq Key](https://console.groq.com/keys)")
-    else:
-        st.markdown("[Get a Gemini Key](https://aistudio.google.com/app/apikey)")
+    
     st.divider()
-    st.markdown("Architecture: CSV ➔ Profiler ➔ Schema Validation ➔ UI")
+    uploaded_file = st.file_uploader("Upload CSV File", type=["csv"])
 
-uploaded_file = st.file_uploader("Upload CSV File", type=["csv"])
+tab_dash, tab_dict, tab_search, tab_history, tab_diff = st.tabs([
+    "📊 Profiling Dashboard", "📝 Data Dictionary", "🔍 Semantic Search", "🕒 Audit History", "🔄 Version Diff"
+])
+
+# State management
+if "current_run_id" not in st.session_state:
+    st.session_state.current_run_id = None
+if "current_df" not in st.session_state:
+    st.session_state.current_df = None
 
 if uploaded_file is not None:
-    try:
-        df = pd.read_csv(uploaded_file)
+    if st.session_state.current_df is None:
+        st.session_state.current_df = pd.read_csv(uploaded_file)
         
-        # 1. Deterministic Profiling
-        profiling_results = profile_data(df)
-        pii_flags = detect_pii_rules(df)
-        
-        # Dashboard
-        t_stats = profiling_results['table_stats']
-        st.subheader("Data Quality Dashboard")
-        col1, col2, col3, col4 = st.columns(4)
-        col1.metric("Overall Quality Score", f"{t_stats['overall_quality_score']*100:.1f}%")
-        col2.metric("Row Completeness", f"{t_stats['overall_completeness']*100:.1f}%")
-        col3.metric("Row Uniqueness", f"{t_stats['row_uniqueness']*100:.1f}%")
-        col4.metric("Duplicate Rows", f"{t_stats['duplicate_rows']}")
-        
-        # Quality Issues Warnings
-        issues = []
-        if t_stats['duplicate_rows'] > 0:
-            issues.append(f"⚠ **{t_stats['duplicate_rows']} duplicate row(s)** detected")
-            
-        col_stats = profiling_results['column_stats']
-        null_cols = [c for c, s in col_stats.items() if s['null_pct'] > 0]
-        if null_cols:
-            issues.append(f"⚠ **{len(null_cols)} column(s)** contain missing values")
-            for c in null_cols:
-                issues.append(f"&nbsp;&nbsp;&nbsp;&nbsp;↳ `{c}` has {col_stats[c]['null_pct']*100:.1f}% missing values")
-                
-        if issues:
-            st.error("  \n".join(issues))
-        
-        if st.button("✨ Generate AI Metadata", type="primary"):
+    df = st.session_state.current_df
+    
+    with tab_dash:
+        st.subheader("Action")
+        if st.button("✨ Profile & Generate AI Metadata", type="primary"):
             if not api_key:
                 st.error("Please enter your API Key in the sidebar.")
             else:
-                with st.spinner("AI is analyzing semantics and validating schema..."):
-                    cols = df.columns.tolist()
-                    sample_data = df.head(3).to_csv(index=False)
-                    
-                    result = generate_metadata(provider, api_key, cols, sample_data, profiling_results, pii_flags)
-                    
-                    if "error" in result:
-                        st.error(f"Validation or Generation Error: {result['error']}")
-                    else:
-                        st.success("Metadata successfully generated and validated against schema.")
-                        
-                        dictionary = result['data']['dictionary']
-                        dict_df = pd.DataFrame(dictionary)
-                        
-                        # Format for UI without emojis
-                        dict_df['pii'] = dict_df['pii'].apply(lambda x: "Yes" if x else "No")
-                        dict_df['confidence'] = dict_df['confidence'].apply(lambda x: f"{x*100:.0f}%")
-                        
-                        # Merge deterministic stats from profiling_results
-                        col_stats = profiling_results['column_stats']
-                        
-                        # Create new columns for deterministic data
-                        dict_df['Type'] = dict_df['column'].apply(lambda c: col_stats[c]['dtype'] if c in col_stats else 'unknown')
-                        dict_df['Null %'] = dict_df['column'].apply(lambda c: f"{col_stats[c]['null_pct']*100:.1f}%" if c in col_stats else '0%')
-                        dict_df['Unique %'] = dict_df['column'].apply(lambda c: f"{col_stats[c]['uniqueness_pct']*100:.1f}%" if c in col_stats else '0%')
-                        
-                        # Reorder columns for the unified view
-                        unified_cols = ['column', 'Type', 'description', 'semantic_type', 'pii', 'Null %', 'Unique %', 'confidence']
-                        dict_df = dict_df[[c for c in unified_cols if c in dict_df.columns] + [c for c in dict_df.columns if c not in unified_cols]]
-                        
-                        # Rename columns for display
-                        dict_df = dict_df.rename(columns={'column': 'Column', 'description': 'Description', 'semantic_type': 'Semantic Type', 'pii': 'PII', 'confidence': 'AI Confidence'})
-                        
-                        st.subheader("📝 Unified Data Dictionary")
-                        st.dataframe(dict_df, use_container_width=True)
-                        
-                        # Exports
-                        st.subheader("Export")
-                        csv_export = dict_df.to_csv(index=False)
-                        json_export = json.dumps(result['data'], indent=2)
-                        md_export = dict_df.to_markdown(index=False)
-                        
-                        e1, e2, e3 = st.columns(3)
-                        e1.download_button("Download CSV", data=csv_export, file_name="dictionary.csv", mime="text/csv")
-                        e2.download_button("Download JSON", data=json_export, file_name="dictionary.json", mime="application/json")
-                        e3.download_button("Download Markdown", data=md_export, file_name="dictionary.md", mime="text/markdown")
-                        
-                        st.subheader("Suggested SQL Queries")
-                        for query in result['data'].get("suggested_queries", []):
-                            with st.expander(f"{query['name']}"):
-                                st.markdown(f"*{query['description']}*")
-                                st.code(query['sql'], language="sql")
-    except Exception as e:
-        st.error(f"Failed to process: {str(e)}")
+                with st.spinner("Profiling data, running PII detection, and orchestrating AI..."):
+                    try:
+                        run, dictionary, queries = process_dataset(db, df, uploaded_file.name, provider, api_key)
+                        st.session_state.current_run_id = run.id
+                        st.success("Successfully processed and saved to database!")
+                    except Exception as e:
+                        st.error(f"Error: {e}")
+
+# If we have a run to display
+if st.session_state.current_run_id:
+    run_id = st.session_state.current_run_id
+    metadata_objs = get_metadata_for_run(db, run_id)
+    
+    with tab_dash:
+        # Fetch the run object manually if needed, or rely on state. 
+        # For simplicity, we just show stats if metadata exists.
+        pass # The real dash would show the run stats. I'll add this below in the History tab context instead for V3.
+        
+    with tab_dict:
+        st.subheader("Generated Dictionary")
+        if metadata_objs:
+            # Convert ORM to dict for dataframe
+            dict_list = []
+            for m in metadata_objs:
+                dict_list.append({
+                    "Column": m.column_name,
+                    "Type": m.data_type,
+                    "Description": m.description,
+                    "Semantic Type": m.semantic_type,
+                    "PII": "Yes" if m.pii else "No",
+                    "Confidence": f"{m.confidence*100:.0f}%",
+                    "Business Meaning": m.business_meaning
+                })
+            st.dataframe(pd.DataFrame(dict_list), use_container_width=True)
+
+    with tab_search:
+        st.subheader("Semantic Metadata Search")
+        query = st.text_input("Ask a natural language question about the dataset (e.g., 'customer financial info')")
+        if query:
+            results = semantic_search(query, metadata_objs)
+            if results:
+                for res in results:
+                    col = res['column']
+                    st.markdown(f"**{col.column_name}** *(Score: {res['score']:.2f})*")
+                    st.markdown(f"> {col.description} | {col.semantic_type}")
+            else:
+                st.info("No relevant columns found.")
+
+# Always populate History
+with tab_history:
+    st.subheader("Historical Runs")
+    datasets = get_all_datasets(db)
+    for ds in datasets:
+        with st.expander(f"Dataset: {ds.filename} (Hash: {ds.dataset_hash[:8]})"):
+            runs = get_runs_for_dataset(db, ds.id)
+            run_data = []
+            for r in runs:
+                run_data.append({
+                    "Run ID": r.id,
+                    "Date": r.created_at.strftime("%Y-%m-%d %H:%M"),
+                    "Quality Score": f"{r.quality_score*100:.1f}%",
+                    "Duplicates": r.duplicate_rows
+                })
+            st.dataframe(pd.DataFrame(run_data), use_container_width=True)
+
+# Diff
+with tab_diff:
+    st.subheader("Metadata Version Diff")
+    st.markdown("Compare two historical runs of a dataset to see how metadata evolved.")
+    
+    all_runs = []
+    for ds in datasets:
+        for r in get_runs_for_dataset(db, ds.id):
+            all_runs.append((r.id, f"{ds.filename} - Run {r.id} ({r.created_at.strftime('%m/%d %H:%M')})"))
+            
+    if len(all_runs) >= 2:
+        col1, col2 = st.columns(2)
+        run1_id = col1.selectbox("Base Run", options=[r[0] for r in all_runs], format_func=lambda x: dict(all_runs)[x])
+        run2_id = col2.selectbox("Compare Run", options=[r[0] for r in all_runs], format_func=lambda x: dict(all_runs)[x], index=1)
+        
+        if st.button("Compare"):
+            old_meta = get_metadata_for_run(db, run1_id)
+            new_meta = get_metadata_for_run(db, run2_id)
+            diff = compute_metadata_diff(old_meta, new_meta)
+            
+            if diff['added']:
+                st.success(f"Added {len(diff['added'])} columns")
+            if diff['removed']:
+                st.error(f"Removed {len(diff['removed'])} columns")
+            if diff['modified']:
+                st.warning(f"Modified {len(diff['modified'])} columns")
+                for mod in diff['modified']:
+                    st.markdown(f"**{mod['column']}**")
+                    for c in mod['changes']:
+                        st.markdown(f"- {c}")
+    else:
+        st.info("Run the profiler at least twice to compare versions.")
