@@ -24,11 +24,11 @@ def create_profiling_run(db: Session, dataset_id: int, quality_score: float, com
     db.refresh(db_run)
     return db_run
 
-def create_column_metadata(db: Session, run_id: int, col_data: dict):
+def create_column_metadata(db: Session, run_id: int, col_data: dict, data_type: str = "Unknown"):
     db_col = ColumnMetadata(
         profiling_run_id=run_id,
-        column_name=col_data['column_name'],
-        data_type=col_data['data_type'],
+        column_name=col_data['column'],
+        data_type=data_type,
         description=col_data['description'],
         semantic_type=col_data['semantic_type'],
         pii=col_data['pii'],

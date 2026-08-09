@@ -50,7 +50,10 @@ def process_dataset(db: Session, df: pd.DataFrame, filename: str, provider: str,
     dictionary = ai_result['data']['dictionary']
     
     # Save Metadata to DB
+    col_stats = profiling_results['column_stats']
     for col_meta in dictionary:
-        create_column_metadata(db, run.id, col_meta)
+        col_name = col_meta['column']
+        dtype = col_stats[col_name]['dtype'] if col_name in col_stats else "Unknown"
+        create_column_metadata(db, run.id, col_meta, dtype)
         
     return run, dictionary, ai_result['data'].get('suggested_queries', [])
