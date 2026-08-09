@@ -1,0 +1,12 @@
+transaction_id,customer_name,email,customer_phone,shipping_address,order_amount,order_date,status
+1001,John Doe,john.doe@email.com,555-0100,123 Main St NY 10001,150.50,2023-01-15,Shipped
+1002,Jane Smith,jane.s@email.com,555-0101,456 Oak Ave CA 90001,89.99,2023-01-16,Pending
+1003,Bob Wilson,,555-0102,789 Pine Rd TX 75001,210.00,2023-01-16,Shipped
+1004,Alice Brown,alice.b@company.com,,321 Elm St IL 60601,45.25,2023-01-17,Cancelled
+1005,Charlie Davis,cdavis@email.com,555-0104,654 Cedar Ln FL 33101,999.99,2023-01-17,Shipped
+1005,Charlie Davis,cdavis@email.com,555-0104,654 Cedar Ln FL 33101,999.99,2023-01-17,Shipped
+1006,Eve White,eve.white@email.com,555-0105,,12.50,2023-01-18,Shipped
+1007,Frank Miller,frank.m@email.com,555-0106,987 Maple Dr WA 98101,,2023-01-18,Processing
+1008,Grace Lee,grace.l@company.com,555-0107,147 Birch Blvd MA 02101,340.00,2023-01-19,Shipped
+1009,Henry Ford,henry.f@email.com,555-0108,258 Spruce Ct NY 10002,75.00,2023-01-19,Shipped
+1010,Ivy Chen,,555-0109,369 Ash Pl CA 90002,120.75,,Pending
