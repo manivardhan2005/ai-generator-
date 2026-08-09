@@ -11,7 +11,7 @@ from search.search_engine import semantic_search
 Base.metadata.create_all(bind=engine)
 
 st.set_page_config(page_title="Active Metadata Platform", layout="wide")
-st.title("AI Data Governance & Active Metadata")
+st.title("Data Intelligence & Cataloging")
 
 @st.cache_resource
 def get_db():
@@ -56,6 +56,9 @@ if uploaded_file is not None:
                         st.success("Successfully processed and saved to database!")
                     except Exception as e:
                         st.error(f"Error: {e}")
+else:
+    with tab_dash:
+        st.info("👋 Welcome to the Active Metadata Platform! Please upload a CSV file in the sidebar to begin profiling.")
 
 # If we have a run to display
 if st.session_state.current_run_id:
